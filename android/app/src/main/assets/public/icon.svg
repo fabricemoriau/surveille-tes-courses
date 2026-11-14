@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#1A73E8" />
+      <stop offset="100%" stop-color="#0D47A1" />
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bgGrad)" />
+  <!-- Viewfinder corners -->
+  <path d="M128 176 L128 136 Q128 120 144 120 L184 120" fill="none" stroke="#FFFFFF" stroke-width="22" stroke-linecap="round" />
+  <path d="M328 120 L368 120 Q384 120 384 136 L384 176" fill="none" stroke="#FFFFFF" stroke-width="22" stroke-linecap="round" />
+  <path d="M128 336 L128 376 Q128 392 144 392 L184 392" fill="none" stroke="#FFFFFF" stroke-width="22" stroke-linecap="round" />
+  <path d="M328 392 L368 392 Q384 392 384 376 L384 336" fill="none" stroke="#FFFFFF" stroke-width="22" stroke-linecap="round" />
+  <!-- Barcode bars -->
+  <rect x="166" y="176" width="22" height="160" rx="6" fill="#FFFFFF" />
+  <rect x="204" y="176" width="12" height="160" rx="5" fill="#D3E3FD" />
+  <rect x="232" y="176" width="28" height="160" rx="6" fill="#FFFFFF" />
+  <rect x="276" y="176" width="14" height="160" rx="5" fill="#D3E3FD" />
+  <rect x="306" y="176" width="38" height="160" rx="6" fill="#FFFFFF" />
+  <!-- Laser scan line -->
+  <rect x="108" y="248" width="296" height="16" rx="8" fill="#34A853" />
+</svg>
