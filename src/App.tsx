@@ -11,11 +11,17 @@ import {
   Receipt,
   BarChart3,
   ListTodo,
-  User
+  User,
+  Utensils,
+  Users,
+  QrCode,
+  Ticket
 } from "lucide-react";
 
-import { Category, Product, ShoppingListItem, UserProfile, ReceiptScan } from "./types";
-import { INITIAL_PRODUCTS, INITIAL_SHOPPING_LIST } from "./data/mockData";
+import { Category, Product, ShoppingListItem, UserProfile, ReceiptScan, FidelityCard } from "./types";
+import { INITIAL_PRODUCTS, INITIAL_SHOPPING_LIST, INITIAL_FIDELITY_CARDS } from "./data/mockData";
+import FamilyShareModal from "./components/FamilyShareModal";
+import ProductCouponsModal from "./components/ProductCouponsModal";
 
 // View components
 import Dashboard from "./components/Dashboard";
@@ -25,9 +31,11 @@ import TicketScanner from "./components/TicketScanner";
 import StatsAnalysis from "./components/StatsAnalysis";
 import AIPredictions from "./components/AIPredictions";
 import UserAccount from "./components/UserAccount";
+import DietRecipes from "./components/DietRecipes";
 import { PWAInstallButton } from "./components/PWAInstallButton";
 import { OfflineIndicator } from "./components/OfflineIndicator";
 import { ToastContainer } from "./components/ToastContainer";
+import { showToast } from "./utils/toast";
 
 export default function App() {
   const currentDateStr = "2026-06-07"; // Hardcoded session date from metadata context
@@ -50,6 +58,49 @@ export default function App() {
       : { email: "fabrice.moriau@gmail.com", isLoggedIn: true, name: "Fabrice M." };
   });
 
+  const [monthlyExpenses, setMonthlyExpenses] = useState<number>(() => {
+    const saved = localStorage.getItem("sc_monthly_expenses");
+    return saved ? parseFloat(saved) : 184.20;
+  });
+
+  const [yearlyExpenses, setYearlyExpenses] = useState<number>(() => {
+    const saved = localStorage.getItem("sc_yearly_expenses");
+    return saved ? parseFloat(saved) : 684.50;
+  });
+
+  const [fidelityCards, setFidelityCards] = useState<FidelityCard[]>(() => {
+    const saved = localStorage.getItem("sc_fidelity_cards");
+    return saved ? JSON.parse(saved) : INITIAL_FIDELITY_CARDS;
+  });
+
+  const [scannedReceipts, setScannedReceipts] = useState<ReceiptScan[]>(() => {
+    const saved = localStorage.getItem("sc_scanned_receipts");
+    return saved ? JSON.parse(saved) : [
+      {
+        storeName: "Carrefour Market",
+        date: "2026-06-05",
+        totalAmount: 34.60,
+        lines: [
+          { id: "l1", name: "Lait Demi-Écrémé x6", brand: "Lactel", quantity: 1, unitPrice: 6.60, totalPrice: 6.60, categorySuggested: Category.Boissons },
+          { id: "l2", name: "Nutella Pâte à Tartiner", brand: "Ferrero", quantity: 1, unitPrice: 4.50, totalPrice: 4.50, categorySuggested: Category.Alimentaire },
+          { id: "l3", name: "Lessive Alpine Ariel", brand: "Ariel", quantity: 1, unitPrice: 12.99, totalPrice: 12.99, categorySuggested: Category.Entretien }
+        ]
+      },
+      {
+        storeName: "E.Leclerc",
+        date: "2026-05-28",
+        totalAmount: 28.50,
+        lines: [
+          { id: "l4", name: "Pâtes Coquillettes x3", brand: "Panzani", quantity: 3, unitPrice: 1.45, totalPrice: 4.35, categorySuggested: Category.Alimentaire },
+          { id: "l5", name: "Eau de Source Cristaline", brand: "Cristaline", quantity: 1, unitPrice: 1.14, totalPrice: 1.14, categorySuggested: Category.Boissons }
+        ]
+      }
+    ];
+  });
+
+  const [isFamilyShareOpen, setIsFamilyShareOpen] = useState(false);
+  const [isCouponsModalOpen, setIsCouponsModalOpen] = useState(false);
+
   const [currentView, setCurrentView] = useState<string>(() => {
     const saved = localStorage.getItem("sc_current_view");
     return saved ? saved : "dashboard";
@@ -69,8 +120,78 @@ export default function App() {
   }, [userProfile]);
 
   useEffect(() => {
+    localStorage.setItem("sc_monthly_expenses", monthlyExpenses.toString());
+  }, [monthlyExpenses]);
+
+  useEffect(() => {
+    localStorage.setItem("sc_yearly_expenses", yearlyExpenses.toString());
+  }, [yearlyExpenses]);
+
+  useEffect(() => {
+    localStorage.setItem("sc_fidelity_cards", JSON.stringify(fidelityCards));
+  }, [fidelityCards]);
+
+  useEffect(() => {
+    localStorage.setItem("sc_scanned_receipts", JSON.stringify(scannedReceipts));
+  }, [scannedReceipts]);
+
+  // Expiry Push Notification scheduler (2 days before expiry)
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+
+    const expiring = products.filter((item) => {
+      if (!item.expiryDate) return false;
+      const exp = new Date(item.expiryDate);
+      const diffTime = exp.getTime() - new Date("2026-06-07").getTime();
+      const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+      return diffDays <= 2 && diffDays >= 0;
+    });
+
+    if (expiring.length > 0) {
+      if ("Notification" in window && Notification.permission === "granted") {
+        try {
+          new Notification("⚠️ Scan Tes Courses - Alerte Péremption", {
+            body: `Attention : ${expiring.length} produit(s) (${expiring[0].name}) expirent dans moins de 2 jours !`,
+            icon: "/pwa-192x192.png",
+          });
+        } catch (e) {
+          // Fallback
+        }
+      } else if ("Notification" in window && Notification.permission !== "denied") {
+        try {
+          Notification.requestPermission();
+        } catch (e) {
+          // Fallback
+        }
+      }
+    }
+  }, [products]);
+
+  const handleAddFidelityCard = (card: Omit<FidelityCard, "id">) => {
+    const newCard: FidelityCard = {
+      ...card,
+      id: `fc_${Date.now()}`,
+    };
+    setFidelityCards((prev) => [...prev, newCard]);
+  };
+
+  const handleDeleteFidelityCard = (id: string) => {
+    setFidelityCards((prev) => prev.filter((c) => c.id !== id));
+  };
+
+  useEffect(() => {
     localStorage.setItem("sc_current_view", currentView);
   }, [currentView]);
+
+  const handleResetMonthlyExpenses = () => {
+    setMonthlyExpenses(0);
+    showToast("Dépenses du mois réinitialisées à 0.00 €.");
+  };
+
+  const handleResetYearlyExpenses = () => {
+    setYearlyExpenses(0);
+    showToast("Dépenses de l'année réinitialisées à 0.00 €.");
+  };
 
   // 2. Database Core Operations (CRUD & Imports)
 
@@ -200,6 +321,7 @@ export default function App() {
     });
 
     setProducts(updatedProductsList);
+    setScannedReceipts((prev) => [scan, ...prev]);
   };
 
   // 3. Checklist Operations
@@ -257,6 +379,27 @@ export default function App() {
     setShoppingList((prev) => prev.filter((s) => s.id !== id));
   };
 
+  const handleUpdateShoppingItemStore = (id: string, store: string) => {
+    setShoppingList((prev) =>
+      prev.map((s) => {
+        if (s.id === id) {
+          return { ...s, store };
+        }
+        return s;
+      })
+    );
+  };
+
+  const handleDeleteMonthReceipts = (yearMonth: string) => {
+    setScannedReceipts((prev) => prev.filter((r) => !r.date.startsWith(yearMonth)));
+    showToast(`Les tickets du mois (${yearMonth}) ont été supprimés de vos archives.`);
+  };
+
+  const handleDeleteReceipt = (index: number) => {
+    setScannedReceipts((prev) => prev.filter((_, idx) => idx !== index));
+    showToast("Ticket supprimé de vos archives.");
+  };
+
   const handleClearShoppingList = () => {
     setShoppingList([]);
   };
@@ -266,11 +409,30 @@ export default function App() {
     setProducts(backupList);
   };
 
+  // Stock Reset & Restore handlers
+  const handleResetStock = () => {
+    setProducts((prev) => prev.map((p) => ({ ...p, quantity: 0 })));
+  };
+
+  const handleRestoreMockProducts = () => {
+    setProducts(INITIAL_PRODUCTS);
+  };
+
   // Active view router renderer
   const renderActiveView = () => {
     switch (currentView) {
       case "dashboard":
-        return <Dashboard products={products} onNavigate={setCurrentView} />;
+        return (
+          <Dashboard
+            products={products}
+            onNavigate={setCurrentView}
+            monthlyExpenses={monthlyExpenses}
+            yearlyExpenses={yearlyExpenses}
+            onResetMonthlyExpenses={handleResetMonthlyExpenses}
+            onResetYearlyExpenses={handleResetYearlyExpenses}
+            scannedReceipts={scannedReceipts}
+          />
+        );
       case "stock":
         return (
           <StockManager
@@ -279,6 +441,8 @@ export default function App() {
             onUpdateStock={handleUpdateStock}
             onDeleteProduct={handleDeleteProduct}
             onEditProduct={handleEditProduct}
+            onAddShoppingItem={handleAddShoppingItem}
+            onAddBulkShoppingItems={handleAddBulkShoppingItems}
           />
         );
       case "scan":
@@ -297,17 +461,23 @@ export default function App() {
           />
         );
       case "stats":
-        return <StatsAnalysis products={products} />;
+        return <StatsAnalysis products={products} onAddBulkShoppingItems={handleAddBulkShoppingItems} />;
+      case "recipes":
+        return <DietRecipes products={products} onAddBulkShoppingItems={handleAddBulkShoppingItems} />;
       case "predictions":
         return (
           <AIPredictions
             products={products}
             shoppingList={shoppingList}
+            fidelityCards={fidelityCards}
+            onAddFidelityCard={handleAddFidelityCard}
+            onDeleteFidelityCard={handleDeleteFidelityCard}
             onAddShoppingItem={handleAddShoppingItem}
             onToggleShoppingItem={handleToggleShoppingItem}
             onDeleteShoppingItem={handleDeleteShoppingItem}
             onClearShoppingList={handleClearShoppingList}
             onAddBulkShoppingItems={handleAddBulkShoppingItems}
+            onUpdateShoppingItemStore={handleUpdateShoppingItemStore}
           />
         );
       case "account":
@@ -315,13 +485,27 @@ export default function App() {
           <UserAccount
             products={products}
             userProfile={userProfile}
+            scannedReceipts={scannedReceipts}
+            onDeleteMonthReceipts={handleDeleteMonthReceipts}
+            onDeleteReceipt={handleDeleteReceipt}
             onLogin={(email, name) => setUserProfile({ email, isLoggedIn: true, name })}
             onLogout={() => setUserProfile({ email: "", isLoggedIn: false })}
             onLoadBackup={handleLoadBackup}
+            onResetStock={handleResetStock}
+            onRestoreMockProducts={handleRestoreMockProducts}
           />
         );
       default:
-        return <Dashboard products={products} onNavigate={setCurrentView} />;
+        return (
+          <Dashboard
+            products={products}
+            onNavigate={setCurrentView}
+            monthlyExpenses={monthlyExpenses}
+            yearlyExpenses={yearlyExpenses}
+            onResetMonthlyExpenses={handleResetMonthlyExpenses}
+            onResetYearlyExpenses={handleResetYearlyExpenses}
+          />
+        );
     }
   };
 
@@ -331,12 +515,18 @@ export default function App() {
       {/* Top Banner Branding Header */}
       <header className="bg-white/95 backdrop-blur-md border-b border-[#E0E0E0] py-2.5 px-4 sm:px-6 shrink-0 flex items-center justify-between gap-4 sticky top-0 z-40">
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className="bg-[#1A73E8] text-white p-2 rounded-xl flex items-center justify-center shrink-0">
+          <div className="bg-[#1A73E8] text-white p-2.5 rounded-xl flex items-center justify-center shrink-0 shadow-xs">
             <Barcode className="h-5 w-5" />
           </div>
           <div className="min-w-0">
-            <div className="font-bold text-slate-900 text-base sm:text-lg leading-tight truncate">
-              Scan Tes Courses
+            <div className="flex items-center gap-2">
+              <span className="font-extrabold text-slate-900 text-base sm:text-lg leading-tight tracking-tight truncate">
+                Scan Tes Courses
+              </span>
+              <span className="hidden sm:inline-flex items-center gap-1 text-[10px] font-bold text-[#1E8E3E] bg-[#E6F4EA] border border-green-200 px-2 py-0.5 rounded-full">
+                <span className="h-1.5 w-1.5 rounded-full bg-[#1E8E3E] animate-pulse"></span>
+                Prix en direct €
+              </span>
             </div>
             <div className="text-[11px] text-slate-500 font-medium truncate hidden sm:block">
               Scanne, stocke, analyse et économise
@@ -344,13 +534,34 @@ export default function App() {
           </div>
         </div>
 
-        <div className="flex items-center gap-3 shrink-0">
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => setIsCouponsModalOpen(true)}
+            className="flex items-center gap-1.5 text-xs text-amber-800 font-bold cursor-pointer bg-amber-50 hover:bg-amber-100 border border-amber-200 px-3 py-1.5 rounded-xl transition-all shadow-2xs"
+            title="Chercher des coupons de réduction sur les produits"
+          >
+            <Ticket className="h-3.5 w-3.5 text-amber-600" />
+            <span className="hidden sm:inline">Coupons & Réductions</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setIsFamilyShareOpen(true)}
+            className="flex items-center gap-1.5 text-xs text-[#1A73E8] font-bold cursor-pointer bg-blue-50 hover:bg-blue-100 border border-blue-200 px-3 py-1.5 rounded-xl transition-all shadow-2xs"
+            title="Partager votre liste de courses en famille par QR Code ou SMS"
+          >
+            <QrCode className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">Partager en Famille</span>
+          </button>
+
           {userProfile.isLoggedIn && (
             <button
               type="button"
               onClick={() => setCurrentView("account")}
-              className="hidden sm:flex items-center gap-1.5 text-xs text-slate-600 hover:text-slate-900 font-medium cursor-pointer"
+              className="hidden sm:flex items-center gap-1.5 text-xs text-slate-600 hover:text-slate-900 font-medium cursor-pointer bg-slate-50 hover:bg-slate-100 border border-slate-200 px-3 py-1.5 rounded-xl transition-all"
             >
+              <User className="h-3.5 w-3.5 text-[#1A73E8]" />
               <span>{userProfile.name || userProfile.email}</span>
             </button>
           )}
@@ -366,7 +577,7 @@ export default function App() {
           <div className="space-y-6">
             
             <div className="space-y-1">
-              <span className="text-[10px] uppercase font-bold tracking-widest text-slate-400 block px-3">Espace Personnel</span>
+              <span className="text-[10px] uppercase font-bold tracking-widest text-slate-400 block px-3 font-sans">Navigation Principale</span>
               
               <nav className="space-y-1 pt-2">
                 <button
@@ -378,7 +589,7 @@ export default function App() {
                   }`}
                 >
                   <LayoutDashboard className="h-4.5 w-4.5" />
-                  Tableau de bord
+                  Accueil
                 </button>
 
                 <button
@@ -390,51 +601,33 @@ export default function App() {
                   }`}
                 >
                   <Package className="h-4.5 w-4.5" />
-                  Stock & Inventaire
+                  Liste par Magasin
                 </button>
-              </nav>
-            </div>
 
-            <div className="space-y-1">
-              <span className="text-[10px] uppercase font-bold tracking-widest text-slate-400 block px-3">Enregistrements</span>
-              
-              <nav className="space-y-1 pt-2">
                 <button
                   onClick={() => setCurrentView("scan")}
-                  className={`w-full flex items-center justify-between px-3 py-2.5 text-xs font-semibold rounded-[16px] transition-all cursor-pointer ${
+                  className={`w-full flex items-center gap-3 px-3 py-2.5 text-xs font-semibold rounded-[16px] transition-all cursor-pointer ${
                     currentView === "scan"
                       ? "bg-[#D3E3FD] text-[#041E49]"
                       : "text-[#444746] hover:bg-[#F1F3F4]"
                   }`}
                 >
-                  <span className="flex items-center gap-3">
-                    <Barcode className="h-4.5 w-4.5" />
-                    Code-barres Camera
-                  </span>
-                  <span className="text-[8px] bg-[#1A73E8]/10 text-[#1A73E8] px-1 py-0.2 rounded font-mono">LIVE</span>
+                  <Barcode className="h-4.5 w-4.5" />
+                  Codes Achetés
                 </button>
 
                 <button
                   onClick={() => setCurrentView("ticket")}
-                  className={`w-full flex items-center justify-between px-3 py-2.5 text-xs font-semibold rounded-[16px] transition-all cursor-pointer ${
+                  className={`w-full flex items-center gap-3 px-3 py-2.5 text-xs font-semibold rounded-[16px] transition-all cursor-pointer ${
                     currentView === "ticket"
                       ? "bg-[#D3E3FD] text-[#041E49]"
                       : "text-[#444746] hover:bg-[#F1F3F4]"
                   }`}
                 >
-                  <span className="flex items-center gap-3">
-                    <Receipt className="h-4.5 w-4.5" />
-                    Scanner un Ticket
-                  </span>
-                  <span className="text-[8px] bg-green-100 text-green-700 px-1 py-0.2 rounded font-sans">IA OCR</span>
+                  <Receipt className="h-4.5 w-4.5" />
+                  Ticket & Dossier
                 </button>
-              </nav>
-            </div>
 
-            <div className="space-y-1">
-              <span className="text-[10px] uppercase font-bold tracking-widest text-slate-400 block px-3">Analyse & Prédictions</span>
-              
-              <nav className="space-y-1 pt-2">
                 <button
                   onClick={() => setCurrentView("stats")}
                   className={`w-full flex items-center gap-3 px-3 py-2.5 text-xs font-semibold rounded-[16px] transition-all cursor-pointer ${
@@ -444,19 +637,22 @@ export default function App() {
                   }`}
                 >
                   <BarChart3 className="h-4.5 w-4.5" />
-                  Evolutions & Prix
+                  Prix & Catalogues
                 </button>
 
                 <button
-                  onClick={() => setCurrentView("predictions")}
-                  className={`w-full flex items-center gap-3 px-3 py-2.5 text-xs font-semibold rounded-[16px] transition-all cursor-pointer ${
-                    currentView === "predictions"
+                  onClick={() => setCurrentView("recipes")}
+                  className={`w-full flex items-center justify-between px-3 py-2.5 text-xs font-semibold rounded-[16px] transition-all cursor-pointer ${
+                    currentView === "recipes"
                       ? "bg-[#D3E3FD] text-[#041E49]"
                       : "text-[#444746] hover:bg-[#F1F3F4]"
                   }`}
                 >
-                  <ListTodo className="h-4.5 w-4.5" />
-                  Liste de Courses & IA
+                  <span className="flex items-center gap-3">
+                    <Utensils className="h-4.5 w-4.5" />
+                    Régime & Recettes
+                  </span>
+                  <span className="text-[8px] bg-amber-100 text-amber-800 px-1 py-0.2 rounded font-sans font-bold">Kcal</span>
                 </button>
               </nav>
             </div>
@@ -475,8 +671,8 @@ export default function App() {
             <div className="flex items-center gap-2.5">
               <User className="h-4.5 w-4.5 text-[#1A73E8] bg-white p-0.5 rounded-full" />
               <div>
-                <div className="font-bold text-xs">Profil & Sauvegardes</div>
-                <div className="text-[9px] text-[#444746]/80">Cloud Firebase</div>
+                <div className="font-bold text-xs">Compte & Dossier</div>
+                <div className="text-[9px] text-[#444746]/80">Profil & Cloud</div>
               </div>
             </div>
             <span className="text-xs">&rarr;</span>
@@ -498,7 +694,7 @@ export default function App() {
             }`}
           >
             <LayoutDashboard className="h-5 w-5" />
-            <span className="text-[10px] mt-0.5 truncate max-w-[52px]">Tableau</span>
+            <span className="text-[10px] mt-0.5 truncate max-w-[52px]">Accueil</span>
           </button>
 
           <button
@@ -518,7 +714,7 @@ export default function App() {
             }`}
           >
             <Barcode className="h-5 w-5" />
-            <span className="text-[10px] mt-0.5 truncate max-w-[52px]">Code</span>
+            <span className="text-[10px] mt-0.5 truncate max-w-[52px]">Codes</span>
           </button>
 
           <button
@@ -542,13 +738,13 @@ export default function App() {
           </button>
 
           <button
-            onClick={() => setCurrentView("predictions")}
+            onClick={() => setCurrentView("recipes")}
             className={`min-h-[48px] flex flex-col items-center justify-center p-1.5 text-center flex-1 cursor-pointer ${
-              currentView === "predictions" ? "text-[#1A73E8] font-bold" : "text-[#444746] hover:text-[#1C1B1F]"
+              currentView === "recipes" ? "text-[#1A73E8] font-bold" : "text-[#444746] hover:text-[#1C1B1F]"
             }`}
           >
-            <ListTodo className="h-5 w-5" />
-            <span className="text-[10px] mt-0.5 truncate max-w-[52px]">Liste IA</span>
+            <Utensils className="h-5 w-5" />
+            <span className="text-[10px] mt-0.5 truncate max-w-[52px]">Régime</span>
           </button>
 
           <button
@@ -563,6 +759,24 @@ export default function App() {
         </nav>
 
       </div>
+
+      <FamilyShareModal
+        isOpen={isFamilyShareOpen}
+        onClose={() => setIsFamilyShareOpen(false)}
+        shoppingList={shoppingList}
+        products={products}
+        onImportFamilyList={handleAddBulkShoppingItems}
+      />
+
+      <ProductCouponsModal
+        isOpen={isCouponsModalOpen}
+        onClose={() => setIsCouponsModalOpen(false)}
+        allProducts={products}
+        onApplyCouponToPrice={(barcode, discountedPrice) => {
+          handleEditProduct(barcode, { averagePrice: discountedPrice });
+          setIsCouponsModalOpen(false);
+        }}
+      />
 
       <OfflineIndicator />
       <ToastContainer />

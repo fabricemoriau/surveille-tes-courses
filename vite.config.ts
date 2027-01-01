@@ -23,7 +23,7 @@ export default defineConfig(() => {
           id: '/',
           name: 'Scan Tes Courses',
           short_name: 'ScanCourses',
-          description: 'Gère intelligemment tes achats, tes stocks domestiques et analyse tes dépenses de courses.',
+          description: 'Scan Tes Courses : gère intelligemment tes achats, tes stocks domestiques, les prix en direct et analyse tes dépenses.',
           theme_color: '#1A73E8',
           background_color: '#F8FAFC',
           display: 'standalone',

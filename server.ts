@@ -43,36 +43,38 @@ app.get("/api/health", (_req, res) => {
 });
 
 // Initialize GoogleGenAI client lazily or with a fallback check
-let aiClient: GoogleGenAI | null = null;
-const API_KEY = process.env.GEMINI_API_KEY || "";
+function getAIClient(customKey?: string): GoogleGenAI | null {
+  const keyToUse = (customKey && customKey.trim() && customKey !== "MY_GEMINI_API_KEY")
+    ? customKey.trim()
+    : (process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY !== "MY_GEMINI_API_KEY" ? process.env.GEMINI_API_KEY : "");
 
-function getAIClient(): GoogleGenAI | null {
-  if (!aiClient && API_KEY && API_KEY !== "MY_GEMINI_API_KEY") {
-    try {
-      aiClient = new GoogleGenAI({
-        apiKey: API_KEY,
-        httpOptions: {
-          headers: {
-            "User-Agent": "aistudio-build",
-          },
+  if (!keyToUse) return null;
+
+  try {
+    return new GoogleGenAI({
+      apiKey: keyToUse,
+      httpOptions: {
+        headers: {
+          "User-Agent": "aistudio-build",
         },
-      });
-    } catch (e) {
-      console.error("Erreur lors de l'initialisation du client Gemini:", e);
-    }
+      },
+    });
+  } catch (e) {
+    console.error("Erreur lors de l'initialisation du client Gemini:", e);
+    return null;
   }
-  return aiClient;
 }
 
-// 1. API: Receipt Scanner using Gemini 3.5 Flash
+// 1. API: Receipt Scanner using Gemini 2.5 Flash
 app.post("/api/scan-receipt", async (req, res) => {
-  const { imageBase64, mimeType } = req.body;
+  const { imageBase64, mimeType, geminiApiKey } = req.body;
+  const headerKey = req.headers["x-gemini-api-key"] as string;
 
   if (!imageBase64) {
     return res.status(400).json({ error: "L'image en base64 est requise." });
   }
 
-  const ai = getAIClient();
+  const ai = getAIClient(headerKey || geminiApiKey);
 
   if (!ai) {
     console.warn("Pas de clé API Gemini ou clé par défaut détectée. Lancement d'une simulation OCR.");
@@ -161,95 +163,112 @@ app.post("/api/scan-receipt", async (req, res) => {
   try {
     const rawBase64 = imageBase64.replace(/^data:image\/\w+;base64,/, "");
 
-    const systemPrompt = `Tu es une IA experte qui analyse des images de tickets de caisse de supermarchés français.
-Analyse attentivement cette image de ticket de caisse et extrais-en :
-1. Le nom de l'enseigne/magasin (e.g. Leclerc, Carrefour, Super U, Lidl, Auchan). Sois concis.
-2. La date du ticket au format YYYY-MM-DD. Si tu ne la trouves pas, utilise la date d'aujourd'hui.
-3. Le montant total du ticket de caisse.
-4. Les lignes d'articles achetés. Pour chaque article :
-   - Extrais le nom de l'article de façon propre (supprime les codes internes ou abréviations étranges si possible).
-   - Identifie la Marque du produit si elle est lisible dans l'intitulé (ex: Nutella, Lactel, Panzani, Colgate, Ariel, Cristaline).
-   - Détermine la quantité achetée (souvent 1, ou plus si indiqué par x2, x3 ou une ligne multiplicatrice).
-   - Détermine le prix unitaire en Euros (€).
-   - Calcule ou extrais le prix total pour cette ligne.
-   - Suggère et associe l'un de ces 8 types de catégories exacts suivants : "Alimentaire", "Boissons", "Hygiène", "Santé", "Entretien", "Bricolage", "Animalerie", "Autres".
-      - Boissons : Eau, jus de fruits, soda, lait, bières, vins, alcools.
-      - Alimentaire : Fruits, légumes, pâtes, riz, biscuits, viande, poisson, épicerie.
-      - Hygiène : Gel douche, shampooing, dentifrice, déodorant, brosses à dents, protections.
-      - Santé : Pansements, comprimés, huiles essentielles, pharmacie.
-      - Entretien : Lessive, liquide vaisselle, éponges, sacs poubelles, nettoyant sol.
-      - Bricolage : Piles, ampoules, adhésif, outils.
-      - Animalerie : Croquettes, litière, pâtée pour chat/chien.
-      - Autres : Tout ce qui ne rentre pas ailleurs (vêtements, multimédia, bazar).
+    const systemPrompt = `Tu es le meilleur système OCR d'IA au monde spécialisé dans la numérisation visuelle et la lecture de tickets de caisse de supermarchés et commerces français (E.Leclerc, Intermarché, Carrefour, Super U, Hyper U, Auchan, Lidl, Aldi, Monoprix, Grand Frais, Casino, Cora, Système U, Boulangerie, Boucherie, etc.).
 
-Retourne absolument les données selon le format structuré JSON spécifié par le schéma. Ne mets aucune phrase d'introduction ni d'explication.`;
+RÈGLES D'EXTRACTION ULTRA-PRÉCISES :
+1. "storeName" (Nom de l'Enseigne) :
+   - Inspecte l'en-tête en haut de l'image. Identifie le nom officiel du supermarché (ex: "E.Leclerc", "Intermarché", "Carrefour Market", "Super U", "Auchan", "Lidl", "Aldi", "Monoprix").
+2. "date" (Date du Ticket) :
+   - Recherche les mentions de date (ex: "07/06/2026", "07.06.26", "07-06-2026", "07/06/26 14:35", "DATE: 07/06/2026").
+   - Convertis OBLIGATOIREMENT au format ISO "YYYY-MM-DD" (ex: "2026-06-07").
+3. "totalAmount" (Montant Total Payé) :
+   - Localise la ligne de total général ("TOTAL", "NET A PAYER", "MONTANT C.B.", "PAYE") et extrais le nombre décimal en Euros (€).
+4. "lines" (Liste exhaustive des articles et prix) :
+   - Lis CHAQUE LIGNE d'article payé entre le magasin et le total.
+   - Reconstitue les abréviations de caisse en français (ex: "LT DM ECR" -> "Lait Demi-Écrémé", "PANZ COQ" -> "Pâtes Coquillettes Panzani", "NUTELL 400G" -> "Nutella 400g", "LESS ARIEL" -> "Lessive Alpine Ariel", "DENT COLG" -> "Dentifrice Colgate", "EAU CRIST" -> "Eau de Source Cristaline").
+   - Extrais la Marque si identifiable ("Panzani", "Lactel", "Ariel", "Colgate", "Nutella", "Cristaline") sinon laisse une chaîne vide.
+   - Extrais la Quantité (ex: si "2 x 1.45 €", la quantité vaut 2).
+   - Extrais le Prix Unitaire et le Prix Total de la ligne en Euros.
+   - Choisis la catégorie la plus adaptée parmi : "Alimentaire", "Boissons", "Hygiène", "Santé", "Entretien", "Bricolage", "Animalerie", "Autres".
 
-    const response = await ai.models.generateContent({
-      model: "gemini-3.5-flash",
-      contents: [
-        {
-          inlineData: {
-            mimeType: mimeType || "image/jpeg",
-            data: rawBase64,
+Retourne uniquement le JSON structuré respectant le schéma sans aucun autre texte.`;
+
+    let response;
+    try {
+      response = await ai.models.generateContent({
+        model: "gemini-2.5-flash",
+        contents: [
+          {
+            inlineData: {
+              mimeType: mimeType || "image/jpeg",
+              data: rawBase64,
+            },
           },
-        },
-        { text: systemPrompt },
-      ],
-      config: {
-        responseMimeType: "application/json",
-        responseSchema: {
-          type: Type.OBJECT,
-          properties: {
-            storeName: {
-              type: Type.STRING,
-              description: "Nom de l'enseigne ou du magasin de courses.",
-            },
-            date: {
-              type: Type.STRING,
-              description: "Date d'achat au format YYYY-MM-DD.",
-            },
-            totalAmount: {
-              type: Type.NUMBER,
-              description: "Montant total du ticket de caisse en Euros.",
-            },
-            lines: {
-              type: Type.ARRAY,
-              items: {
-                type: Type.OBJECT,
-                properties: {
-                  name: {
-                    type: Type.STRING,
-                    description: "Nom nettoyé et lisible du produit.",
+          { text: systemPrompt },
+        ],
+        config: {
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              storeName: {
+                type: Type.STRING,
+                description: "Nom de l'enseigne ou du magasin de courses.",
+              },
+              date: {
+                type: Type.STRING,
+                description: "Date d'achat au format YYYY-MM-DD.",
+              },
+              totalAmount: {
+                type: Type.NUMBER,
+                description: "Montant total du ticket de caisse en Euros.",
+              },
+              lines: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    name: {
+                      type: Type.STRING,
+                      description: "Nom nettoyé et lisible du produit.",
+                    },
+                    brand: {
+                      type: Type.STRING,
+                      description: "Marque identifiée du produit (ex: Panzani, Ariel) ou chaîne vide.",
+                    },
+                    quantity: {
+                      type: Type.INTEGER,
+                      description: "Quantité d'articles achetés.",
+                    },
+                    unitPrice: {
+                      type: Type.NUMBER,
+                      description: "Prix unitaire de l'article en Euros.",
+                    },
+                    totalPrice: {
+                      type: Type.NUMBER,
+                      description: "Prix total payé pour cette ligne en Euros.",
+                    },
+                    categorySuggested: {
+                      type: Type.STRING,
+                      description: "La catégorie. Doit être l'un de : Alimentaire, Boissons, Hygiène, Santé, Entretien, Bricolage, Animalerie, Autres.",
+                    },
                   },
-                  brand: {
-                    type: Type.STRING,
-                    description: "Marque identifiée du produit (ex: Panzani, Ariel) ou chaîne vide.",
-                  },
-                  quantity: {
-                    type: Type.INTEGER,
-                    description: "Quantité d'articles achetés.",
-                  },
-                  unitPrice: {
-                    type: Type.NUMBER,
-                    description: "Prix unitaire de l'article en Euros.",
-                  },
-                  totalPrice: {
-                    type: Type.NUMBER,
-                    description: "Prix total payé pour cette ligne en Euros.",
-                  },
-                  categorySuggested: {
-                    type: Type.STRING,
-                    description: "La catégorie. Doit être l'un de : Alimentaire, Boissons, Hygiène, Santé, Entretien, Bricolage, Animalerie, Autres.",
-                  },
+                  required: ["name", "quantity", "unitPrice", "totalPrice", "categorySuggested"],
                 },
-                required: ["name", "quantity", "unitPrice", "totalPrice", "categorySuggested"],
               },
             },
+            required: ["storeName", "date", "totalAmount", "lines"],
           },
-          required: ["storeName", "date", "totalAmount", "lines"],
         },
-      },
-    });
+      });
+    } catch (modelErr) {
+      console.warn("Fallback de modèle vers gemini-2.0-flash:", modelErr);
+      response = await ai.models.generateContent({
+        model: "gemini-2.0-flash",
+        contents: [
+          {
+            inlineData: {
+              mimeType: mimeType || "image/jpeg",
+              data: rawBase64,
+            },
+          },
+          { text: systemPrompt },
+        ],
+        config: {
+          responseMimeType: "application/json",
+        },
+      });
+    }
 
     const parsedData = JSON.parse(response.text || "{}");
     return res.json({ ...parsedData, simulated: false });
@@ -265,9 +284,10 @@ Retourne absolument les données selon le format structuré JSON spécifié par 
 
 // 2. API: Smart Advice, Explanations and AI shopping forecasts
 app.post("/api/ai-suggestions", async (req, res) => {
-  const { products, shoppingList } = req.body;
+  const { products, shoppingList, geminiApiKey } = req.body;
+  const headerKey = req.headers["x-gemini-api-key"] as string;
 
-  const ai = getAIClient();
+  const ai = getAIClient(headerKey || geminiApiKey);
 
   if (!ai) {
     // Return mock AI suggestions if API key is not configured
@@ -330,50 +350,64 @@ Composition actuelle de la liste de courses: ${JSON.stringify(shoppingList || []
 
 Génère les insights et suggestions adaptées.`;
 
-    const response = await ai.models.generateContent({
-      model: "gemini-3.5-flash",
-      contents: [
-        { text: systemPrompt },
-        { text: instructions },
-      ],
-      config: {
-        responseMimeType: "application/json",
-        responseSchema: {
-          type: Type.OBJECT,
-          properties: {
-            shoppingSuggestions: {
-              type: Type.ARRAY,
-              items: {
-                type: Type.OBJECT,
-                properties: {
-                  name: { type: Type.STRING },
-                  category: { type: Type.STRING },
-                  reason: { type: Type.STRING },
+    let response;
+    try {
+      response = await ai.models.generateContent({
+        model: "gemini-2.5-flash",
+        contents: [
+          { text: systemPrompt },
+          { text: instructions },
+        ],
+        config: {
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              shoppingSuggestions: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    name: { type: Type.STRING },
+                    category: { type: Type.STRING },
+                    reason: { type: Type.STRING },
+                  },
+                  required: ["name", "category", "reason"],
                 },
-                required: ["name", "category", "reason"],
+              },
+              insights: {
+                type: Type.ARRAY,
+                items: { type: Type.STRING },
+              },
+              recipeWidget: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    title: { type: Type.STRING },
+                    ingredients: { type: Type.STRING },
+                    benefit: { type: Type.STRING },
+                  },
+                  required: ["title", "ingredients", "benefit"],
+                },
               },
             },
-            insights: {
-              type: Type.ARRAY,
-              items: { type: Type.STRING },
-            },
-            recipeWidget: {
-              type: Type.ARRAY,
-              items: {
-                type: Type.OBJECT,
-                properties: {
-                  title: { type: Type.STRING },
-                  ingredients: { type: Type.STRING },
-                  benefit: { type: Type.STRING },
-                },
-                required: ["title", "ingredients", "benefit"],
-              },
-            },
+            required: ["shoppingSuggestions", "insights", "recipeWidget"],
           },
-          required: ["shoppingSuggestions", "insights", "recipeWidget"],
         },
-      },
-    });
+      });
+    } catch (modelErr) {
+      response = await ai.models.generateContent({
+        model: "gemini-2.0-flash",
+        contents: [
+          { text: systemPrompt },
+          { text: instructions },
+        ],
+        config: {
+          responseMimeType: "application/json",
+        },
+      });
+    }
 
     const parsed = JSON.parse(response.text || "{}");
     return res.json({ ...parsed, simulated: false });

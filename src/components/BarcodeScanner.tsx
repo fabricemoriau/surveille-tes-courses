@@ -1,12 +1,7 @@
-/**
- * @license
- * SPDX-License-Identifier: Apache-2.0
- */
-
 import React, { useState, useRef, useEffect } from "react";
-import { Camera, Search, RefreshCw, Barcode, Plus, Minus, Check, HelpCircle } from "lucide-react";
+import { Camera, Search, RefreshCw, Barcode, Plus, Minus, Check, HelpCircle, SwitchCamera, Volume2, Zap, Apple, FileImage, X } from "lucide-react";
 import { Category, Product } from "../types";
-import { showToast } from "../utils/toast";
+import { showToast, playBeepSound, triggerVibration } from "../utils/toast";
 
 interface BarcodeScannerProps {
   onAddProduct: (product: Omit<Product, "priceHistory"> & { unitPrice: number; store: string }) => void;
@@ -49,20 +44,83 @@ export default function BarcodeScanner({
   const [formExpiry, setFormExpiry] = useState("");
   const [formStore, setFormStore] = useState("Carrefour");
   const [formNotes, setFormNotes] = useState("");
-  const [formCategory, setFormCategory] = useState<Category>(Category.Alimentaire);
+  const [formCategory, setFormCategory] = useState<string>(Category.Alimentaire);
+  const [formWeightVolume, setFormWeightVolume] = useState("");
+  const [formPricePerKg, setFormPricePerKg] = useState("");
+  const [formPricePerLiter, setFormPricePerLiter] = useState("");
 
+  const [customCategories, setCustomCategories] = useState<string[]>(() => {
+    const saved = localStorage.getItem("sc_custom_categories");
+    return saved ? JSON.parse(saved) : ["Animaux", "Mécanique", "Beauté & Hygiène", "Bricolage & Jardin", "High-Tech"];
+  });
+
+  const handleAddCustomCategory = () => {
+    const name = prompt("Nom de la nouvelle catégorie (ex: Animaux, Mécanique, Beauté, Jardin) :");
+    if (name && name.trim()) {
+      const trimmed = name.trim();
+      if (!customCategories.includes(trimmed)) {
+        const next = [...customCategories, trimmed];
+        setCustomCategories(next);
+        localStorage.setItem("sc_custom_categories", JSON.stringify(next));
+        setFormCategory(trimmed);
+        showToast(`Catégorie "${trimmed}" créée avec succès !`);
+      }
+    }
+  };
+
+  const [cameraFacing, setCameraFacing] = useState<"environment" | "user">("environment");
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
 
-  // Activates camera feed for simulation aesthetic/interactive guide
+  // Activates camera feed and live BarcodeDetector API if available
   useEffect(() => {
+    let intervalId: any = null;
+
     if (cameraActive) {
       navigator.mediaDevices
-        .getUserMedia({ video: { facingMode: "environment" } })
+        .getUserMedia({
+          video: {
+            facingMode: { ideal: cameraFacing },
+            width: { ideal: 1920 },
+            height: { ideal: 1080 }
+          }
+        })
         .then((stream) => {
           if (videoRef.current) {
             videoRef.current.srcObject = stream;
             streamRef.current = stream;
+
+            // Live BarcodeDetector API for web browser & Android WebView
+            if ("BarcodeDetector" in window) {
+              try {
+                const detector = new (window as any).BarcodeDetector({
+                  formats: ["ean_13", "ean_8", "qr_code", "upc_a", "upc_e", "code_128"],
+                });
+
+                intervalId = setInterval(async () => {
+                  if (videoRef.current && videoRef.current.readyState === 4) {
+                    try {
+                      const barcodes = await detector.detect(videoRef.current);
+                      if (barcodes && barcodes.length > 0) {
+                        const detectedVal = barcodes[0].rawValue;
+                        if (detectedVal) {
+                          playBeepSound();
+                          triggerVibration([120]);
+                          setBarcodeInput(detectedVal);
+                          handleLookupBarcode(detectedVal);
+                          setCameraActive(false);
+                          showToast(`Code-barres détecté : ${detectedVal}`);
+                        }
+                      }
+                    } catch (e) {
+                      // Frame skip
+                    }
+                  }
+                }, 400);
+              } catch (e) {
+                console.warn("BarcodeDetector fallback:", e);
+              }
+            }
           }
         })
         .catch((err) => {
@@ -73,8 +131,11 @@ export default function BarcodeScanner({
     } else {
       stopCamera();
     }
-    return () => stopCamera();
-  }, [cameraActive]);
+    return () => {
+      if (intervalId) clearInterval(intervalId);
+      stopCamera();
+    };
+  }, [cameraActive, cameraFacing]);
 
   const stopCamera = () => {
     if (streamRef.current) {
@@ -186,7 +247,24 @@ export default function BarcodeScanner({
     setIsLoading(false);
   };
 
+  const handleStartAddWithoutBarcode = () => {
+    const generatedBarcode = `VRAC_${Date.now()}`;
+    setScanResult({
+      barcode: generatedBarcode,
+      name: "",
+      brand: "Vrac / Artisanal",
+      category: Category.Alimentaire,
+      imageUrl: "https://images.unsplash.com/photo-1542838132-92c53300491e?w=150",
+      existsInStock: false,
+      fetchedFromOFF: false,
+    });
+    setFormCategory(Category.Alimentaire);
+    setCameraActive(false);
+  };
+
   const handleSimulateSelect = (barcode: string) => {
+    playBeepSound();
+    triggerVibration([80]);
     setBarcodeInput(barcode);
     handleLookupBarcode(barcode);
     setCameraActive(false);
@@ -244,20 +322,31 @@ export default function BarcodeScanner({
             Scannez un produit avec la caméra ou recherchez-le pour l&apos;ajouter instantanément à votre stock.
           </p>
         </div>
-        <button
-          onClick={() => {
-            setCameraActive(!cameraActive);
-            setScanResult(null);
-          }}
-          className={`flex items-center justify-center gap-2 px-4 py-2 text-sm font-medium rounded-xl transition-all ${
-            cameraActive
-              ? "bg-red-50 text-red-600 hover:bg-red-100"
-              : "bg-[#1A73E8] text-white hover:bg-[#1A43D0] shadow-sm shadow-blue-100"
-          }`}
-        >
-          <Camera className="h-4 w-4" />
-          {cameraActive ? "Désactiver Caméra" : "Activer la Caméra"}
-        </button>
+        <div className="flex items-center gap-2.5 flex-wrap">
+          <button
+            type="button"
+            onClick={handleStartAddWithoutBarcode}
+            className="flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-bold rounded-xl bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100 transition-all cursor-pointer shadow-2xs"
+          >
+            <Apple className="h-4 w-4 text-amber-600" />
+            <span>Ajouter Sans Code-barres (Vrac, Pain)</span>
+          </button>
+
+          <button
+            onClick={() => {
+              setCameraActive(!cameraActive);
+              setScanResult(null);
+            }}
+            className={`flex items-center justify-center gap-2 px-4 py-2 text-xs font-bold rounded-xl transition-all cursor-pointer ${
+              cameraActive
+                ? "bg-red-50 text-red-600 hover:bg-red-100 border border-red-200"
+                : "bg-[#1A73E8] text-white hover:bg-[#1A43D0] shadow-2xs"
+            }`}
+          >
+            <Camera className="h-4 w-4" />
+            {cameraActive ? "Désactiver Caméra" : "Activer la Caméra"}
+          </button>
+        </div>
       </div>
 
       {/* Grid Layout: Scanner vs Manual Input and Presets */}
@@ -276,6 +365,22 @@ export default function BarcodeScanner({
                 className="absolute inset-0 w-full h-full object-cover opacity-80"
               />
               
+              {/* Top Controls Overlay */}
+              <div className="absolute top-3 left-3 right-3 flex items-center justify-between text-xs z-10">
+                <span className="bg-black/60 backdrop-blur-xs text-green-400 font-mono text-[10px] px-2.5 py-1 rounded-full border border-white/10 flex items-center gap-1">
+                  <Volume2 className="h-3 w-3" /> Bip sonore & Vibreur actifs
+                </span>
+
+                <button
+                  type="button"
+                  onClick={() => setCameraFacing(cameraFacing === "environment" ? "user" : "environment")}
+                  className="bg-black/60 hover:bg-black/80 backdrop-blur-xs text-white p-2 rounded-full border border-white/20 transition-all cursor-pointer flex items-center gap-1"
+                  title="Changer de caméra (Avant / Arrière)"
+                >
+                  <SwitchCamera className="h-4 w-4" />
+                </button>
+              </div>
+
               {/* Scan HUD Overlay */}
               <div className="absolute inset-0 border-[32px] border-black/60 pointer-events-none flex items-center justify-center">
                 <div className="relative w-64 h-32 border-2 border-dashed border-[#1A73E8]/80 rounded-lg">
@@ -458,22 +563,139 @@ export default function BarcodeScanner({
                 </div>
               )}
 
+              {/* Photo Controls: Photo avec caméra, photo galerie ou sans photo */}
+              <div className="col-span-2 p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-2">
+                <label className="text-xs font-bold text-slate-800 block">Photo du Produit (Optionnelle)</label>
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className="px-3 py-1.5 bg-white hover:bg-slate-100 border border-slate-200 rounded-xl text-xs font-bold text-slate-700 cursor-pointer flex items-center gap-1 shadow-2xs">
+                    <Camera className="h-3.5 w-3.5 text-[#1A73E8]" />
+                    <span>📷 Photo Caméra</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      capture="environment"
+                      className="hidden"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (file) {
+                          const reader = new FileReader();
+                          reader.onloadend = () => {
+                            setScanResult({ ...scanResult, imageUrl: reader.result as string });
+                          };
+                          reader.readAsDataURL(file);
+                        }
+                      }}
+                    />
+                  </label>
+
+                  <label className="px-3 py-1.5 bg-white hover:bg-slate-100 border border-slate-200 rounded-xl text-xs font-bold text-slate-700 cursor-pointer flex items-center gap-1 shadow-2xs">
+                    <FileImage className="h-3.5 w-3.5 text-indigo-600" />
+                    <span>🖼️ Galerie</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (file) {
+                          const reader = new FileReader();
+                          reader.onloadend = () => {
+                            setScanResult({ ...scanResult, imageUrl: reader.result as string });
+                          };
+                          reader.readAsDataURL(file);
+                        }
+                      }}
+                    />
+                  </label>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setScanResult({ ...scanResult, imageUrl: "https://images.unsplash.com/photo-1542838132-92c53300491e?w=150" });
+                    }}
+                    className="px-3 py-1.5 bg-white hover:bg-slate-100 border border-slate-200 rounded-xl text-xs font-semibold text-slate-500 cursor-pointer flex items-center gap-1"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                    <span>Sans Photo (Défaut)</span>
+                  </button>
+                </div>
+              </div>
+
               {!scanResult.existsInStock && (
-                <div className="col-span-1 space-y-1">
-                  <label className="text-xs font-bold text-slate-700 block">Catégorie</label>
+                <div className="col-span-2 space-y-1">
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-bold text-slate-700 block">Catégorie *</label>
+                    <button
+                      type="button"
+                      onClick={handleAddCustomCategory}
+                      className="text-[10px] font-bold text-[#1A73E8] hover:underline cursor-pointer"
+                    >
+                      + Créer Catégorie (ex: Animaux, Mécanique...)
+                    </button>
+                  </div>
                   <select
                     value={formCategory}
-                    onChange={(e) => setFormCategory(e.target.value as Category)}
+                    onChange={(e) => setFormCategory(e.target.value)}
                     className="w-full px-3 py-1.5 border border-[#E0E0E0] rounded-xl bg-white text-sm outline-none cursor-pointer"
                   >
-                    {Object.values(Category).map((cat) => (
-                      <option key={cat} value={cat}>
-                        {cat}
-                      </option>
-                    ))}
+                    <optgroup label="Catégories Standards">
+                      {Object.values(Category).map((cat) => (
+                        <option key={cat} value={cat}>
+                          {cat}
+                        </option>
+                      ))}
+                    </optgroup>
+                    {customCategories.length > 0 && (
+                      <optgroup label="Catégories Personnalisées">
+                        {customCategories.map((cat) => (
+                          <option key={cat} value={cat}>
+                            {cat}
+                          </option>
+                        ))}
+                      </optgroup>
+                    )}
                   </select>
                 </div>
               )}
+
+              {/* Price per Kilo / Price per Liter & Weight Volume inputs */}
+              <div className="col-span-2 p-3 bg-blue-50/50 border border-blue-150 rounded-xl grid grid-cols-3 gap-2">
+                <div>
+                  <label className="text-[11px] font-bold text-slate-700 block">Prix Unitaire (€)</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    required
+                    value={formPrice}
+                    onChange={(e) => setFormPrice(e.target.value)}
+                    className="w-full px-2 py-1 border border-[#E0E0E0] rounded-lg text-xs bg-white font-bold"
+                  />
+                </div>
+
+                <div>
+                  <label className="text-[11px] font-bold text-slate-700 block">Prix au Kilo (€/kg)</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    placeholder="ex: 8.50"
+                    value={formPricePerKg}
+                    onChange={(e) => setFormPricePerKg(e.target.value)}
+                    className="w-full px-2 py-1 border border-[#E0E0E0] rounded-lg text-xs bg-white font-bold text-emerald-700"
+                  />
+                </div>
+
+                <div>
+                  <label className="text-[11px] font-bold text-slate-700 block">Prix au Litre (€/L)</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    placeholder="ex: 1.20"
+                    value={formPricePerLiter}
+                    onChange={(e) => setFormPricePerLiter(e.target.value)}
+                    className="w-full px-2 py-1 border border-[#E0E0E0] rounded-lg text-xs bg-white font-bold text-blue-700"
+                  />
+                </div>
+              </div>
 
               {/* Purchase Details fields */}
               <div className="col-span-1 space-y-1">

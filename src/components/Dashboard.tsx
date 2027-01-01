@@ -1,17 +1,38 @@
-/**
- * @license
- * SPDX-License-Identifier: Apache-2.0
- */
-
-import { Barcode, AlertTriangle, Package, TrendingUp, AlertCircle, Calendar, PlusCircle, ArrowUpRight, ArrowDownRight, Apple } from "lucide-react";
-import { Product, Category } from "../types";
+import { useState } from "react";
+import { Barcode, AlertTriangle, Package, TrendingUp, AlertCircle, Calendar, PlusCircle, ArrowUpRight, ArrowDownRight, Apple, RotateCcw, Target, ShieldCheck } from "lucide-react";
+import { Product, Category, ReceiptScan } from "../types";
+import LiveMarketTicker from "./LiveMarketTicker";
+import { formatEuro, formatEuroShort } from "../utils/format";
 
 interface DashboardProps {
   products: Product[];
   onNavigate: (view: string) => void;
+  monthlyExpenses: number;
+  yearlyExpenses: number;
+  onResetMonthlyExpenses: () => void;
+  onResetYearlyExpenses: () => void;
+  scannedReceipts?: ReceiptScan[];
 }
 
-export default function Dashboard({ products, onNavigate }: DashboardProps) {
+export default function Dashboard({
+  products,
+  onNavigate,
+  monthlyExpenses,
+  yearlyExpenses,
+  onResetMonthlyExpenses,
+  onResetYearlyExpenses,
+  scannedReceipts = [],
+}: DashboardProps) {
+  const [definedBudget, setDefinedBudget] = useState<number | null>(() => {
+    const saved = localStorage.getItem("sc_user_defined_monthly_budget");
+    return saved && !isNaN(parseFloat(saved)) ? parseFloat(saved) : null;
+  });
+
+  // Calculate total of scanned receipts for current month
+  const monthTicketsTotal = (scannedReceipts || [])
+    .filter((r) => r.date && r.date.startsWith("2026-06"))
+    .reduce((acc, r) => acc + r.totalAmount, 0);
+
   const currentDate = new Date("2026-06-07"); // Hardcorded local session sync date from context
 
   // 1. Calculations
@@ -36,10 +57,6 @@ export default function Dashboard({ products, onNavigate }: DashboardProps) {
   // Products to rebuy (stock == 0)
   const outOfStockProducts = products.filter((item) => item.quantity === 0);
   const outOfStockCount = outOfStockProducts.length;
-
-  // Static French expenditure approximations
-  const monthlyExpenses = 184.20;
-  const yearlyExpenses = 684.50;
 
   // 2. Count of items per category
   const categoryCounts = products.reduce((acc, current) => {
@@ -69,24 +86,27 @@ export default function Dashboard({ products, onNavigate }: DashboardProps) {
       {/* Slogan & Intro Row */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-gray-100 pb-4">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-slate-800">
-            Tableau de Bord
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900 flex items-center gap-2">
+            <span>Scan Tes Courses — Tableau de Bord</span>
           </h1>
           <p className="text-sm text-slate-500 mt-0.5">
-            « Scan Tes Courses : scanne, stocke, analyse et économise. »
+            Suivi des prix en direct, scan intelligent de tickets et gestion de stock en Euros (€).
           </p>
         </div>
-        <div className="flex items-center gap-2 text-xs font-medium text-slate-400 bg-slate-50 border border-slate-100 rounded-xl px-3 py-1.5 self-start md:self-auto">
-          <Calendar className="h-4 w-4 text-slate-400" />
-          Mise à jour : 07 juin 2026 (Aujourd&apos;hui)
+        <div className="flex items-center gap-2 text-xs font-semibold text-slate-500 bg-slate-100 border border-slate-200 rounded-xl px-3 py-1.5 self-start md:self-auto">
+          <Calendar className="h-4 w-4 text-[#1A73E8]" />
+          <span>Mise à jour : 07 juin 2026 (En direct)</span>
         </div>
       </div>
+
+      {/* Live Market Price Monitoring Ticker Widget */}
+      <LiveMarketTicker />
 
       {/* Grid: Six Key Indicators */}
       <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4">
         
         {/* Total products */}
-        <div className="bg-white rounded-[24px] border border-[#E0E0E0] p-5 hover:border-[#1A73E8]/30 transition-all duration-200">
+        <div className="bg-white rounded-[24px] border border-[#E0E0E0] p-5 hover:border-[#1A73E8]/30 transition-all duration-200 shadow-2xs">
           <div className="flex justify-between items-start">
             <span className="text-xs font-bold text-slate-500 block">Produits Suivis</span>
             <span className="p-1 px-1.5 bg-[#D3E3FD] text-[#041E49] rounded-lg text-xs font-bold font-mono">STOCK</span>
@@ -99,24 +119,23 @@ export default function Dashboard({ products, onNavigate }: DashboardProps) {
         </div>
 
         {/* Valeur totale du stock */}
-        <div className="bg-white rounded-[24px] border border-[#E0E0E0] p-5 hover:border-green-300 transition-all duration-200">
+        <div className="bg-white rounded-[24px] border border-[#E0E0E0] p-5 hover:border-green-300 transition-all duration-200 shadow-2xs">
           <div className="flex justify-between items-start">
             <span className="text-xs font-bold text-slate-500 block">Valeur du Stock</span>
             <span className="p-1.5 bg-green-50 text-[#1E8E3E] rounded-lg"><TrendingUp className="h-4 w-4" /></span>
           </div>
           <div className="mt-3 flex items-baseline gap-1">
-            <span className="text-2xl font-bold text-slate-900">{totalStockValue.toFixed(2)}</span>
-            <span className="text-xs text-[#1E8E3E] font-bold">€</span>
+            <span className="text-2xl font-bold text-slate-900">{formatEuro(totalStockValue)}</span>
           </div>
           <span className="text-[10px] text-[#1E8E3E] font-semibold block mt-1.5 flex items-center gap-0.5">
-            <ArrowUpRight className="h-3 w-3" /> Gastronomie
+            <ArrowUpRight className="h-3 w-3" /> Valeur totale
           </span>
         </div>
 
         {/* Soon to expire */}
         <button
           onClick={() => onNavigate("stock")}
-          className="bg-white text-left rounded-[24px] border border-[#E0E0E0] p-5 hover:border-amber-300 transition-all duration-200 cursor-pointer block"
+          className="bg-white text-left rounded-[24px] border border-[#E0E0E0] p-5 hover:border-amber-300 transition-all duration-200 cursor-pointer block shadow-2xs"
         >
           <div className="flex justify-between items-start">
             <span className="text-xs font-bold text-slate-500 block">Bientôt Périmés</span>
@@ -134,7 +153,7 @@ export default function Dashboard({ products, onNavigate }: DashboardProps) {
         {/* Stock épuisé à racheter */}
         <button
           onClick={() => onNavigate("predictions")}
-          className="bg-white text-left rounded-[24px] border border-[#E0E0E0] p-5 hover:border-red-300 transition-all duration-200 cursor-pointer block"
+          className="bg-white text-left rounded-[24px] border border-[#E0E0E0] p-5 hover:border-red-300 transition-all duration-200 cursor-pointer block shadow-2xs"
         >
           <div className="flex justify-between items-start">
             <span className="text-xs font-bold text-slate-500 block">Rupture (Épuisé)</span>
@@ -150,31 +169,135 @@ export default function Dashboard({ products, onNavigate }: DashboardProps) {
         </button>
 
         {/* Expenses of Month */}
-        <div className="bg-white rounded-[24px] border border-[#E0E0E0] p-5 shadow-none">
+        <div className="bg-white rounded-[24px] border border-[#E0E0E0] p-5 shadow-2xs flex flex-col justify-between">
+          <div>
+            <div className="flex justify-between items-start">
+              <span className="text-xs font-bold text-slate-500 block">Dépenses du Mois</span>
+              <span className="text-[10px] font-bold uppercase tracking-wider text-[#041E49] bg-[#D3E3FD] px-1.5 py-0.5 rounded">Juin</span>
+            </div>
+            <div className="mt-3 flex items-baseline gap-1">
+              <span className="text-2xl font-bold text-slate-900">{formatEuro(monthlyExpenses)}</span>
+            </div>
+            <span className="text-[10px] text-[#1E8E3E] font-semibold block mt-1.5 flex items-center gap-0.5">
+              <ArrowDownRight className="h-3 w-3" /> -4.5% vs mai
+            </span>
+          </div>
+
+          <button
+            type="button"
+            onClick={onResetMonthlyExpenses}
+            className="mt-3 w-full text-[10px] font-bold text-red-600 bg-red-50 hover:bg-red-100 border border-red-200 py-1.5 px-2 rounded-xl transition-all cursor-pointer flex items-center justify-center gap-1"
+          >
+            <RotateCcw className="h-3 w-3" />
+            Mise à zéro
+          </button>
+        </div>
+
+        {/* Budget Définissable pour le Mois & Déduction Automatique des Tickets */}
+        <div className="bg-white rounded-[24px] border border-[#E0E0E0] p-5 shadow-2xs flex flex-col justify-between space-y-3">
           <div className="flex justify-between items-start">
-            <span className="text-xs font-bold text-slate-500 block">Dépenses du Mois</span>
-            <span className="text-[10px] font-bold uppercase tracking-wider text-[#041E49] bg-[#D3E3FD] px-1.5 py-0.5 rounded">Juin</span>
+            <div>
+              <span className="text-xs font-bold text-slate-900 block flex items-center gap-1.5">
+                <Target className="h-4 w-4 text-[#1A73E8]" />
+                Budget Définissable (Mois)
+              </span>
+              <span className="text-[10px] text-slate-400">Déduction automatique des tickets</span>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                const val = prompt(
+                  "Définir votre budget pour ce mois (€) [Laissez vide pour case vide] :",
+                  definedBudget !== null ? definedBudget.toString() : ""
+                );
+                if (val === null) return;
+                if (val.trim() === "") {
+                  setDefinedBudget(null);
+                  localStorage.removeItem("sc_user_defined_monthly_budget");
+                } else {
+                  const num = parseFloat(val);
+                  if (!isNaN(num)) {
+                    setDefinedBudget(num);
+                    localStorage.setItem("sc_user_defined_monthly_budget", num.toString());
+                  }
+                }
+              }}
+              className="text-[10px] font-bold text-[#1A73E8] bg-blue-50 hover:bg-blue-100 border border-blue-200 px-2 py-1 rounded-lg transition-all cursor-pointer shrink-0"
+            >
+              {definedBudget !== null ? "✏️ Modifier" : "➕ Définir budget"}
+            </button>
           </div>
-          <div className="mt-3 flex items-baseline gap-1">
-            <span className="text-2xl font-bold text-slate-900">{monthlyExpenses.toFixed(2)}</span>
-            <span className="text-xs text-slate-400 font-bold">€</span>
-          </div>
-          <span className="text-[10px] text-[#1E8E3E] font-semibold block mt-1.5 flex items-center gap-0.5">
-            <ArrowDownRight className="h-3 w-3" /> -4.5% vs mai
-          </span>
+
+          {definedBudget !== null ? (
+            <div className="space-y-2">
+              <div className="flex items-baseline justify-between text-xs font-mono">
+                <span className="text-slate-500 font-sans">Budget défini :</span>
+                <strong className="text-slate-900 text-sm">{definedBudget.toFixed(2)} €</strong>
+              </div>
+
+              <div className="flex items-baseline justify-between text-xs font-mono">
+                <span className="text-slate-500 font-sans">Tickets déduits :</span>
+                <strong className="text-red-600 text-sm">- {monthTicketsTotal.toFixed(2)} €</strong>
+              </div>
+
+              <div className="pt-2 border-t border-slate-100 flex items-baseline justify-between">
+                <span className="text-xs font-bold text-slate-900 font-sans">Solde Restant :</span>
+                <strong className={`text-base font-mono font-bold ${
+                  definedBudget - monthTicketsTotal >= 0 ? "text-[#1E8E3E]" : "text-red-600 animate-pulse"
+                }`}>
+                  {(definedBudget - monthTicketsTotal).toFixed(2)} €
+                </strong>
+              </div>
+
+              <div className="h-2 bg-slate-100 rounded-full overflow-hidden">
+                <div
+                  className={`h-full rounded-full transition-all duration-500 ${
+                    monthTicketsTotal > definedBudget ? "bg-red-500" : "bg-[#1E8E3E]"
+                  }`}
+                  style={{ width: `${Math.min(100, (monthTicketsTotal / definedBudget) * 100)}%` }}
+                />
+              </div>
+            </div>
+          ) : (
+            <div
+              onClick={() => {
+                const val = prompt("Définir votre budget pour ce mois (€) :");
+                if (val && !isNaN(parseFloat(val))) {
+                  const num = parseFloat(val);
+                  setDefinedBudget(num);
+                  localStorage.setItem("sc_user_defined_monthly_budget", num.toString());
+                }
+              }}
+              className="p-4 bg-slate-50 border border-dashed border-slate-200 rounded-xl text-center cursor-pointer hover:bg-slate-100 transition-all space-y-1 my-auto"
+            >
+              <span className="text-sm font-bold text-slate-400 block font-mono">-- € (Case vide)</span>
+              <span className="text-[10px] text-[#1A73E8] font-bold block">Cliquez ici pour définir votre budget du mois</span>
+            </div>
+          )}
         </div>
 
         {/* Expenses of Year */}
-        <div className="bg-white rounded-[24px] border border-[#E0E0E0] p-5 shadow-none">
-          <div className="flex justify-between items-start">
-            <span className="text-xs font-bold text-slate-500 block">Dépenses de l&apos;Année</span>
-            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded">2026</span>
+        <div className="bg-white rounded-[24px] border border-[#E0E0E0] p-5 shadow-2xs flex flex-col justify-between">
+          <div>
+            <div className="flex justify-between items-start">
+              <span className="text-xs font-bold text-slate-500 block">Dépenses de l&apos;Année</span>
+              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded">2026</span>
+            </div>
+            <div className="mt-3 flex items-baseline gap-1">
+              <span className="text-2xl font-bold text-slate-900">{formatEuro(yearlyExpenses)}</span>
+            </div>
+            <span className="text-[10px] text-slate-400 block mt-1.5">Budget courses cumulé</span>
           </div>
-          <div className="mt-3 flex items-baseline gap-1">
-            <span className="text-2xl font-bold text-slate-900">{yearlyExpenses.toFixed(2)}</span>
-            <span className="text-xs text-slate-400 font-bold">€</span>
-          </div>
-          <span className="text-[10px] text-slate-400 block mt-1.5">Budget courses cumulé</span>
+
+          <button
+            type="button"
+            onClick={onResetYearlyExpenses}
+            className="mt-3 w-full text-[10px] font-bold text-red-600 bg-red-50 hover:bg-red-100 border border-red-200 py-1.5 px-2 rounded-xl transition-all cursor-pointer flex items-center justify-center gap-1"
+          >
+            <RotateCcw className="h-3 w-3" />
+            Mise à zéro
+          </button>
         </div>
 
       </div>

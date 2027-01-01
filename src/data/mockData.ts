@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { Product, Category, ShoppingListItem } from "../types";
+import { Product, Category, ShoppingListItem, FidelityCard } from "../types";
 
 export const INITIAL_PRODUCTS: Product[] = [
   {
@@ -17,6 +17,8 @@ export const INITIAL_PRODUCTS: Product[] = [
     lastPurchaseDate: "2026-06-01",
     expiryDate: "2026-06-25",
     notes: "Meilleur prix trouvé chez Leclerc",
+    isFavorite: true,
+    favoriteStore: "Leclerc",
     priceHistory: [
       { date: "2026-01-10", price: 1.05, store: "Leclerc" },
       { date: "2026-02-15", price: 1.08, store: "Carrefour" },
@@ -121,6 +123,7 @@ export const INITIAL_SHOPPING_LIST: ShoppingListItem[] = [
     isChecked: false,
     suggestedByAI: true,
     reason: "Sélectionné car ton stock est épuisé (0 Restant).",
+    store: "Carrefour",
   },
   {
     id: "s2",
@@ -132,6 +135,7 @@ export const INITIAL_SHOPPING_LIST: ShoppingListItem[] = [
     isChecked: false,
     suggestedByAI: true,
     reason: "Suggéré car le produit expire bientôt (le 12 juin 2026).",
+    store: "Leclerc",
   },
   {
     id: "s3",
@@ -141,7 +145,32 @@ export const INITIAL_SHOPPING_LIST: ShoppingListItem[] = [
     estimatedPrice: 2.50,
     isChecked: false,
     notes: "Sac de 2.5kg",
+    store: "Auchan",
   }
 ];
 
-export const MOCK_TICKET_DUMMY_IMAGE = "https://images.unsplash.com/photo-1554415707-6e8cfc93fe23?w=600&auto=format&fit=crop&q=60&ixlib=rb-4.0.3"; 
+export const MOCK_TICKET_DUMMY_IMAGE = "https://images.unsplash.com/photo-1554415707-6e8cfc93fe23?w=600&auto=format&fit=crop&q=60&ixlib=rb-4.0.3";
+
+export const INITIAL_FIDELITY_CARDS: FidelityCard[] = [
+  {
+    id: "fc1",
+    storeName: "Leclerc",
+    cardNumber: "2501234567890",
+    cardHolderName: "Fabrice M.",
+    notes: "Carte E.Leclerc Ticket"
+  },
+  {
+    id: "fc2",
+    storeName: "Carrefour",
+    cardNumber: "9876543210123",
+    cardHolderName: "Fabrice M.",
+    notes: "Carte Pass Carrefour"
+  },
+  {
+    id: "fc3",
+    storeName: "Intermarché",
+    cardNumber: "3019876543210",
+    cardHolderName: "Fabrice M.",
+    notes: "Carte Avantages Intermarché"
+  }
+];

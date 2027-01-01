@@ -42,6 +42,24 @@ export function setApiBaseUrl(url: string): void {
   }
 }
 
+const GEMINI_KEY_STORAGE = 'sc_gemini_api_key';
+const DEFAULT_GEMINI_KEY = 'AQ.Ab8RN6I_57VddfduBqbptKilQadXIUvwx5gNtonAW4GX_vzOPA';
+
+export function getGeminiApiKey(): string {
+  if (typeof window === 'undefined') return DEFAULT_GEMINI_KEY;
+  return localStorage.getItem(GEMINI_KEY_STORAGE) || DEFAULT_GEMINI_KEY;
+}
+
+export function setGeminiApiKey(key: string): void {
+  if (typeof window === 'undefined') return;
+  const cleaned = key.trim();
+  if (!cleaned) {
+    localStorage.removeItem(GEMINI_KEY_STORAGE);
+  } else {
+    localStorage.setItem(GEMINI_KEY_STORAGE, cleaned);
+  }
+}
+
 export function resolveApiUrl(path: string): string {
   const normalizedPath = path.startsWith('/') ? path : `/${path}`;
   const base = getApiBaseUrl();
@@ -49,5 +67,13 @@ export function resolveApiUrl(path: string): string {
 }
 
 export async function apiFetch(path: string, init?: RequestInit): Promise<Response> {
-  return fetch(resolveApiUrl(path), init);
+  const customKey = getGeminiApiKey();
+  const headers = new Headers(init?.headers || {});
+  if (customKey && !headers.has('x-gemini-api-key')) {
+    headers.set('x-gemini-api-key', customKey);
+  }
+  return fetch(resolveApiUrl(path), {
+    ...init,
+    headers,
+  });
 }
